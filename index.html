@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PneumoVision AI — Chest X-Ray Pneumonia Detector</title>
+  <meta name="description" content="AI-powered chest X-ray pneumonia detection. Classifies Normal, Bacterial Pneumonia, and Viral Pneumonia using deep learning MobileNetV2 neural network." />
+  <meta name="keywords" content="pneumonia detection, chest x-ray AI, deep learning, medical imaging, MobileNetV2" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <!-- ── Animated Background ── -->
+  <canvas id="bg-canvas"></canvas>
+  <div class="glow-orbs" aria-hidden="true">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+  </div>
+
+  <!-- ══════════════════════════════════════════════
+       APP SHELL
+  ══════════════════════════════════════════════ -->
+  <div class="app-shell">
+
+    <!-- ── NAVBAR ── -->
+    <nav class="navbar" id="navbar" role="navigation" aria-label="Main navigation">
+      <div class="nav-brand">
+        <!-- Ribcage SVG Logo -->
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 52 52" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="brandGrad" x1="0" y1="0" x2="52" y2="52" gradientUnits="userSpaceOnUse">
+                <stop offset="0%"   stop-color="#38bdf8"/>
+                <stop offset="55%"  stop-color="#2563eb"/>
+                <stop offset="100%" stop-color="#10b981"/>
+              </linearGradient>
+            </defs>
+            <circle cx="26" cy="26" r="24" stroke="url(#brandGrad)" stroke-width="1.5" fill="none" opacity="0.5"/>
+            <!-- Lungs outline -->
+            <path d="M26 11 C26 11 15 16 13 23 C11 30 15 37 26 37 C37 37 41 30 39 23 C37 16 26 11 26 11Z"
+                  stroke="url(#brandGrad)" stroke-width="1.5" fill="none" opacity="0.8"/>
+            <!-- Left lung ribs -->
+            <path d="M18 21 C14 23 13 27 16 31" stroke="url(#brandGrad)" stroke-width="1.5" stroke-linecap="round" opacity="0.9"/>
+            <path d="M17 25 C13 27 12 31 16 34" stroke="url(#brandGrad)" stroke-width="1.2" stroke-linecap="round" opacity="0.7"/>
+            <!-- Right lung ribs -->
+            <path d="M34 21 C38 23 39 27 36 31" stroke="url(#brandGrad)" stroke-width="1.5" stroke-linecap="round" opacity="0.9"/>
+            <path d="M35 25 C39 27 40 31 36 34" stroke="url(#brandGrad)" stroke-width="1.2" stroke-linecap="round" opacity="0.7"/>
+            <!-- Spine -->
+            <line x1="26" y1="14" x2="26" y2="38" stroke="url(#brandGrad)" stroke-width="1" opacity="0.4"/>
+            <!-- Heart -->
+            <circle cx="26" cy="26" r="3.5" fill="url(#brandGrad)" opacity="0.95"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>PneumoVision<span class="brand-ai">AI</span></h1>
+          <p class="brand-tagline">Chest X-Ray Intelligence</p>
+        </div>
+      </div>
+
+      <div class="nav-center" aria-hidden="true">
+        <span class="nav-tag">ResNet18</span>
+        <span class="nav-sep">·</span>
+        <span class="nav-tag">PyTorch</span>
+        <span class="nav-sep">·</span>
+        <span class="nav-tag">Flask</span>
+      </div>
+
+      <div class="nav-right">
+        <div class="server-status" id="server-status" role="status" aria-live="polite">
+          <div class="status-dot" id="status-dot" aria-hidden="true"></div>
+          <span class="status-label" id="status-label">Connecting...</span>
+        </div>
+      </div>
+    </nav>
+
+    <!-- ── MAIN CONTENT ── -->
+    <main class="main-area" id="main-area">
+
+      <!-- ═══════════════════════════════════════
+           VIEW 1: UPLOAD
+      ═══════════════════════════════════════ -->
+      <section class="view view-upload active" id="view-upload" aria-label="Upload chest X-ray">
+
+        <div class="upload-container">
+
+          <!-- Left Column: Hero -->
+          <div class="hero-col">
+            <div class="hero-badge" aria-label="Technology stack">
+              <span class="badge-dot" aria-hidden="true"></span>
+              AI-Powered · 3-Class Classification
+            </div>
+
+            <h2 class="hero-title">
+              <span class="hero-line-1">Detect Pneumonia</span>
+              <span class="hero-line-2 gradient-text">From Chest X-Rays</span>
+            </h2>
+
+            <p class="hero-desc">
+              Upload a frontal chest radiograph and our deep learning model — trained on thousands of clinical X-rays — instantly classifies it as
+              <strong>No Disease</strong>, <strong>Bacterial Pneumonia</strong>, <strong>Viral Pneumonia</strong>, or flags it as a
+              <strong>Non-X-Ray</strong> image. Grad-CAM heatmaps highlight the affected lung regions.
+            </p>
+
+            <!-- Step Cards -->
+            <div class="steps-list" role="list">
+              <div class="step-item" role="listitem">
+                <div class="step-num" aria-label="Step 1">01</div>
+                <div class="step-body">
+                  <div class="step-icon" aria-hidden="true">📤</div>
+                  <div>
+                    <h3>Upload X-Ray</h3>
+                    <p>Drag &amp; drop or browse a frontal (PA/AP view) chest X-ray in JPG or PNG format.</p>
+                  </div>
+                </div>
+              </div>
+              <div class="step-item" role="listitem">
+                <div class="step-num" aria-label="Step 2">02</div>
+                <div class="step-body">
+                  <div class="step-icon" aria-hidden="true">🧠</div>
+                  <div>
+                    <h3>AI Analysis</h3>
+                    <p>Image is preprocessed to 224×224, normalized, and passed through the ResNet18 CNN.</p>
+                  </div>
+                </div>
+              </div>
+              <div class="step-item" role="listitem">
+                <div class="step-num" aria-label="Step 3">03</div>
+                <div class="step-body">
+                  <div class="step-icon" aria-hidden="true">📊</div>
+                  <div>
+                    <h3>Instant Results</h3>
+                    <p>Receive real-time classification with confidence scores &amp; Grad-CAM lung heatmap.</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Class Legend -->
+            <div class="class-legend" role="list" aria-label="Classification categories">
+              <div class="legend-item" role="listitem">
+                <span class="legend-dot dot-nodisease" aria-hidden="true"></span>
+                <span class="legend-label">No Disease</span>
+              </div>
+              <div class="legend-item" role="listitem">
+                <span class="legend-dot dot-bacterial" aria-hidden="true"></span>
+                <span class="legend-label">Bacterial Pneumonia</span>
+              </div>
+              <div class="legend-item" role="listitem">
+                <span class="legend-dot dot-viral" aria-hidden="true"></span>
+                <span class="legend-label">Viral Pneumonia</span>
+              </div>
+              <div class="legend-item" role="listitem">
+                <span class="legend-dot dot-nonxray" aria-hidden="true"></span>
+                <span class="legend-label">Non-X-Ray</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right Column: Upload Zone -->
+          <div class="upload-col">
+            <div class="upload-card" id="upload-card">
+              <div class="upload-dropzone" id="upload-dropzone" role="button" tabindex="0"
+                   aria-label="Upload chest X-ray — click or drag and drop">
+
+                <!-- Background rings -->
+                <div class="dz-rings" aria-hidden="true">
+                  <div class="dz-ring r1"></div>
+                  <div class="dz-ring r2"></div>
+                  <div class="dz-ring r3"></div>
+                  <div class="dz-ring r4"></div>
+                </div>
+
+                <!-- X-Ray icon -->
+                <div class="dz-icon" aria-hidden="true">
+                  <svg viewBox="0 0 80 80" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                    <!-- Film frame -->
+                    <rect x="8" y="8" width="64" height="64" rx="6" opacity="0.4"/>
+                    <!-- Left lung -->
+                    <path d="M26 30 C20 30 17 36 17 42 C17 50 22 57 30 57 C30 57 30 40 30 30Z" opacity="0.85"/>
+                    <!-- Right lung -->
+                    <path d="M54 30 C60 30 63 36 63 42 C63 50 58 57 50 57 C50 57 50 40 50 30Z" opacity="0.85"/>
+                    <!-- Spine -->
+                    <line x1="40" y1="22" x2="40" y2="60" opacity="0.35"/>
+                    <!-- Ribs left -->
+                    <path d="M26 36 C22 37 20 40 22 44" opacity="0.5" stroke-width="1.2"/>
+                    <path d="M26 42 C21 43 19 47 22 50" opacity="0.4" stroke-width="1.2"/>
+                    <!-- Ribs right -->
+                    <path d="M54 36 C58 37 60 40 58 44" opacity="0.5" stroke-width="1.2"/>
+                    <path d="M54 42 C59 43 61 47 58 50" opacity="0.4" stroke-width="1.2"/>
+                    <!-- Upload arrow -->
+                    <path d="M33 16 L40 8 L47 16" stroke-width="2" opacity="0.9"/>
+                    <line x1="40" y1="8" x2="40" y2="24" stroke-width="2" opacity="0.9"/>
+                  </svg>
+                </div>
+
+                <h3 class="dz-title">Drop Your X-Ray Here</h3>
+                <p class="dz-sub">or <span class="dz-browse">click to browse files</span></p>
+
+                <div class="dz-chips" role="list" aria-label="Accepted file formats">
+                  <span class="chip" role="listitem">JPG</span>
+                  <span class="chip" role="listitem">PNG</span>
+                  <span class="chip" role="listitem">JPEG</span>
+                  <span class="chip-sep" aria-hidden="true">•</span>
+                  <span class="chip chip-accent" role="listitem">PA / AP View</span>
+                </div>
+
+                <div class="dz-warning" role="note">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                  Grayscale/monochrome images only. No colored photos.
+                </div>
+
+                <input type="file" id="file-input" accept="image/*" aria-label="Choose chest X-ray file" />
+              </div>
+            </div>
+
+            <!-- Info Pills -->
+            <div class="info-pills" aria-label="System information">
+              <div class="info-pill">
+                <span class="pill-label">Model</span>
+                <span class="pill-value">ResNet18</span>
+              </div>
+              <div class="info-pill">
+                <span class="pill-label">Input</span>
+                <span class="pill-value">224 × 224</span>
+              </div>
+              <div class="info-pill">
+                <span class="pill-label">Classes</span>
+                <span class="pill-value">4</span>
+              </div>
+              <div class="info-pill">
+                <span class="pill-label">Backend</span>
+                <span class="pill-value">Flask + PyTorch</span>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- ═══════════════════════════════════════
+           VIEW 2: ANALYSIS
+      ═══════════════════════════════════════ -->
+      <section class="view view-analysis" id="view-analysis" aria-label="Analysis results">
+        <div class="analysis-layout">
+
+          <!-- LEFT PANEL: X-Ray Viewer -->
+          <div class="panel xray-panel" role="region" aria-label="X-ray image viewer">
+            <div class="panel-header">
+              <div class="panel-title">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="12" cy="12" r="4"/></svg>
+                <span>Chest X-Ray</span>
+              </div>
+
+              <div class="panel-actions">
+                <!-- Grad-CAM Toggle -->
+                <button class="btn-toggle-cam hidden" id="btn-toggle-cam"
+                        aria-label="Toggle Grad-CAM heatmap overlay"
+                        title="Toggle Grad-CAM heatmap">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                  Grad-CAM
+                </button>
+
+                <button class="btn-new-scan" id="btn-new-scan" aria-label="Upload a new scan">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg>
+                  New Scan
+                </button>
+              </div>
+            </div>
+
+            <!-- X-Ray Viewport -->
+            <div class="xray-viewport" id="xray-viewport">
+              <img id="xray-preview" alt="Uploaded chest X-ray" />
+              <img id="gradcam-overlay" class="gradcam-overlay hidden" alt="Grad-CAM heatmap overlay" />
+
+              <!-- Scanner animation -->
+              <div class="scan-fx" id="scan-fx" aria-hidden="true">
+                <div class="scan-beam"></div>
+                <div class="scan-pulse"></div>
+              </div>
+
+              <!-- Corner brackets -->
+              <div class="corner tl" aria-hidden="true"></div>
+              <div class="corner tr" aria-hidden="true"></div>
+              <div class="corner bl" aria-hidden="true"></div>
+              <div class="corner br" aria-hidden="true"></div>
+
+              <!-- Status overlay while loading -->
+              <div class="viewport-status" id="viewport-status" aria-live="polite">
+                <span id="viewport-status-text">Preprocessing image...</span>
+              </div>
+            </div>
+
+            <!-- Meta Bar -->
+            <div class="xray-meta" role="status">
+              <span class="meta-item">
+                <span class="meta-key">File:</span>
+                <span class="meta-val" id="meta-name">—</span>
+              </span>
+              <span class="meta-item">
+                <span class="meta-key">Size:</span>
+                <span class="meta-val" id="meta-size">—</span>
+              </span>
+              <span class="meta-item">
+                <span class="meta-key">Status:</span>
+                <span class="meta-val" id="meta-status">Processing</span>
+              </span>
+            </div>
+          </div>
+
+          <!-- RIGHT PANEL: Results -->
+          <div class="panel results-panel" role="region" aria-label="Diagnosis results">
+            <div class="panel-header">
+              <div class="panel-title">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+                <span>AI Analysis</span>
+              </div>
+              <div class="panel-time">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                <span id="time-badge" aria-live="polite">—</span>
+              </div>
+            </div>
+
+            <!-- ── LOADING STATE ── -->
+            <div class="results-state results-loading" id="results-loading" role="status" aria-live="polite">
+              <div class="neural-spinner" aria-hidden="true">
+                <div class="ns-orbit o1"><div class="ns-dot"></div></div>
+                <div class="ns-orbit o2"><div class="ns-dot"></div></div>
+                <div class="ns-orbit o3"><div class="ns-dot"></div></div>
+                <div class="ns-core"></div>
+              </div>
+              <p class="loading-title">Analyzing X-Ray...</p>
+              <p class="loading-sub" id="loading-sub">Preprocessing image...</p>
+              <div class="loading-steps" aria-hidden="true">
+                <span class="lstep active" id="lstep-1">Resize 224×224</span>
+                <span class="lstep-arrow">→</span>
+                <span class="lstep" id="lstep-2">Normalize</span>
+                <span class="lstep-arrow">→</span>
+                <span class="lstep" id="lstep-3">Inference</span>
+                <span class="lstep-arrow">→</span>
+                <span class="lstep" id="lstep-4">Grad-CAM</span>
+              </div>
+            </div>
+
+            <!-- ── RESULTS STATE ── -->
+            <div class="results-state results-body hidden" id="results-body">
+
+              <!-- Primary Diagnosis Card -->
+              <div class="diagnosis-card" id="diagnosis-card" role="status" aria-live="polite">
+                <div class="diag-left">
+                  <div class="diag-icon-ring" id="diag-icon-ring" aria-hidden="true">
+                    <span class="diag-icon" id="diag-icon">—</span>
+                  </div>
+                </div>
+                <div class="diag-center">
+                  <span class="diag-label">Primary Diagnosis</span>
+                  <span class="diag-name" id="diag-name">—</span>
+                  <span class="diag-sub" id="diag-sub">—</span>
+                </div>
+                <div class="diag-right">
+                  <div class="confidence-ring" id="confidence-ring" aria-label="Confidence score">
+                    <svg viewBox="0 0 60 60" fill="none" aria-hidden="true">
+                      <circle cx="30" cy="30" r="25" stroke="rgba(255,255,255,0.08)" stroke-width="5"/>
+                      <circle cx="30" cy="30" r="25" stroke="currentColor" stroke-width="5"
+                              stroke-linecap="round" stroke-dasharray="157" stroke-dashoffset="157"
+                              id="confidence-arc" transform="rotate(-90 30 30)"/>
+                    </svg>
+                    <div class="ring-pct">
+                      <span id="diag-pct">0%</span>
+                    </div>
+                  </div>
+                  <span class="ring-label">Confidence</span>
+                </div>
+              </div>
+
+              <!-- Class Probabilities -->
+              <div class="probs-section">
+                <h4 class="section-title">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                  Class Probabilities
+                </h4>
+
+                <div class="conf-bars" role="list" aria-label="Classification probabilities">
+
+                  <!-- No Disease -->
+                  <div class="conf-row" role="listitem" id="row-nodisease">
+                    <div class="conf-meta">
+                      <span class="conf-dot dot-nodisease" aria-hidden="true"></span>
+                      <span class="conf-name">No Disease</span>
+                      <span class="conf-pct" id="pct-nodisease" aria-label="No Disease probability">0.0%</span>
+                    </div>
+                    <div class="conf-track" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">
+                      <div class="conf-fill fill-nodisease" id="bar-nodisease"></div>
+                    </div>
+                  </div>
+
+                  <!-- Bacterial Pneumonia -->
+                  <div class="conf-row" role="listitem" id="row-bacterial">
+                    <div class="conf-meta">
+                      <span class="conf-dot dot-bacterial" aria-hidden="true"></span>
+                      <span class="conf-name">Bacterial Pneumonia</span>
+                      <span class="conf-pct" id="pct-bacterial" aria-label="Bacterial Pneumonia probability">0.0%</span>
+                    </div>
+                    <div class="conf-track" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">
+                      <div class="conf-fill fill-bacterial" id="bar-bacterial"></div>
+                    </div>
+                  </div>
+
+                  <!-- Viral Pneumonia -->
+                  <div class="conf-row" role="listitem" id="row-viral">
+                    <div class="conf-meta">
+                      <span class="conf-dot dot-viral" aria-hidden="true"></span>
+                      <span class="conf-name">Viral Pneumonia</span>
+                      <span class="conf-pct" id="pct-viral" aria-label="Viral Pneumonia probability">0.0%</span>
+                    </div>
+                    <div class="conf-track" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">
+                      <div class="conf-fill fill-viral" id="bar-viral"></div>
+                    </div>
+                  </div>
+
+                  <!-- Non X-Ray -->
+                  <div class="conf-row" role="listitem" id="row-nonxray">
+                    <div class="conf-meta">
+                      <span class="conf-dot dot-nonxray" aria-hidden="true"></span>
+                      <span class="conf-name">Non-X-Ray</span>
+                      <span class="conf-pct" id="pct-nonxray" aria-label="Non X-Ray probability">0.0%</span>
+                    </div>
+                    <div class="conf-track" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">
+                      <div class="conf-fill fill-nonxray" id="bar-nonxray"></div>
+                    </div>
+                  </div>
+
+                </div>
+              </div>
+
+              <!-- Model Metadata -->
+              <div class="meta-grid" aria-label="Model metadata">
+                <div class="meta-cell">
+                  <span class="meta-cell-label">Model</span>
+                  <span class="meta-cell-val" id="info-model">ResNet18</span>
+                </div>
+                <div class="meta-cell">
+                  <span class="meta-cell-label">Device</span>
+                  <span class="meta-cell-val" id="info-device">—</span>
+                </div>
+                <div class="meta-cell">
+                  <span class="meta-cell-label">Input Size</span>
+                  <span class="meta-cell-val">224 × 224</span>
+                </div>
+                <div class="meta-cell">
+                  <span class="meta-cell-label">Grad-CAM</span>
+                  <span class="meta-cell-val" id="info-gradcam">—</span>
+                </div>
+              </div>
+
+              <!-- Disclaimer -->
+              <div class="disclaimer" role="note">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                <span>For <strong>educational and research purposes only.</strong> Not a substitute for professional medical diagnosis by a licensed radiologist.</span>
+              </div>
+
+            </div>
+
+            <!-- ── ERROR STATE ── -->
+            <div class="results-state results-error hidden" id="results-error" role="alert">
+              <div class="err-icon" aria-hidden="true">⚠️</div>
+              <p class="err-title" id="err-title">Analysis Failed</p>
+              <p class="err-desc" id="err-desc">Could not connect to the Flask server.</p>
+              <button class="btn-retry" id="btn-retry">Try Again</button>
+            </div>
+
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- ── FOOTER ── -->
+    <footer class="app-footer" role="contentinfo">
+      <p>
+        PneumoVision AI &mdash; ResNet18 · PyTorch · Flask &nbsp;|&nbsp;
+        <strong>For Educational Use Only</strong> &nbsp;|&nbsp;
+        Thesis Research Tool
+      </p>
+    </footer>
+  </div>
+
+  <!-- ══════════════════════════════════════════════
+       MODAL: Alerts / Non-X-Ray / Errors
+  ══════════════════════════════════════════════ -->
+  <div class="modal-backdrop hidden" id="alert-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-box" id="modal-box">
+      <div class="modal-glow" aria-hidden="true"></div>
+      <div class="modal-icon" id="modal-icon" aria-hidden="true">⚠️</div>
+      <h2 id="modal-title">Alert</h2>
+      <p id="modal-desc">An error has occurred.</p>
+      <div class="modal-actions">
+        <button class="btn-modal-primary" id="btn-modal-ok">Try Another Image</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
