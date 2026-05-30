@@ -104,7 +104,7 @@ async function checkServerHealth() {
   statusLabel.textContent = 'Connecting...';
 
   try {
-    const res  = await fetch(`${API_BASE}/health`, { signal: AbortSignal.timeout(5000) });
+    const res  = await fetch('/health', { signal: AbortSignal.timeout(5000) });
     const data = await res.json();
 
     if (data.status === 'ok' && data.model_loaded) {
@@ -256,7 +256,7 @@ async function runInference(file) {
     const formData = new FormData();
     formData.append('image', file);
 
-    const res = await fetch(`${API_BASE}/predict`, {
+    const res = await fetch('/predict', {
       method:  'POST',
       body:    formData,
       signal:  AbortSignal.timeout(60000),
@@ -343,12 +343,15 @@ function displayResults(data) {
   $('#diag-pct').textContent     = `${conf.toFixed(0)}%`;
 
   // ── Probability bars ──
+  // Delay must exceed one paint frame after showState('body') makes the panel
+  // visible — otherwise the CSS width transition fires while the element is
+  // still hidden and the bars stay at 0%.
   setTimeout(() => {
     setBar('nodisease', probs['No Disease']           ?? 0);
     setBar('bacterial', probs['Bacterial Pneumonia']  ?? 0);
     setBar('viral',     probs['Viral Pneumonia']      ?? 0);
     setBar('nonxray',   probs['Non-Xray Gray Image']  ?? 0);
-  }, 120);
+  }, 300);
 }
 
 function setBar(key, pct) {
@@ -402,6 +405,7 @@ function dismissModal() {
 function showState(state) {
   const states = { loading: resultsLoading, body: resultsBody, error: resultsError };
   for (const [key, el] of Object.entries(states)) {
+    if (!el) continue;
     if (key === state) {
       el.classList.remove('hidden');
       el.classList.add('active');

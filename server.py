@@ -1,11 +1,9 @@
 """
 PneumoVision AI - Flask Backend Server
-ResNet18 | 4 classes: No Disease | Bacterial Pneumonia | Viral Pneumonia | Non-Xray Gray Image
-Includes: /health, /predict (with optional Grad-CAM overlay)
+MobileNetV2 | CUDA Enabled | Grad-CAM Support
 """
 
 import io
-import os
 import sys
 import base64
 import traceback
@@ -14,24 +12,32 @@ import traceback
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
 import numpy as np
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, render_template
 from flask_cors import CORS
 from PIL import Image
+
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
-import torchvision.models as models
 import torchvision.transforms as transforms
+
 import cv2
 
 # ─────────────────────────────────────
 # Configuration
 # ─────────────────────────────────────
-MODEL_PATH  = r"C:\Users\yulve\Desktop\pneumonia_model_download (1)\pneumonia_model_weights.pth"
-CLASS_NAMES = ["No Disease", "Bacterial Pneumonia", "Viral Pneumonia", "Non-Xray Gray Image"]
-IMG_SIZE    = 224
-PORT        = 5050
-HOST        = "0.0.0.0"
+MODEL_PATH = r"C:\Users\Elon\Desktop\yulpao\CSAYULPAO\pneumonia_model_full.pth"
+
+IMG_SIZE = 224
+PORT = 5050
+HOST = "0.0.0.0"
+
+# CHANGE THIS AFTER SEEING OUTPUT SHAPE
+CLASS_NAMES = [
+    "No Disease",
+    "Bacterial Pneumonia",
+    "Viral Pneumonia",
+    "Non-Xray Gray Image"
+]
 
 # ─────────────────────────────────────
 # Flask App
@@ -39,204 +45,310 @@ HOST        = "0.0.0.0"
 app = Flask(__name__)
 CORS(app)
 
+# ─────────────────────────────────────
+# CUDA
+# ─────────────────────────────────────
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-model  = None
+
+print(f"[PneumoVision] CUDA Available: {torch.cuda.is_available()}")
+
+if torch.cuda.is_available():
+    print(f"[PneumoVision] GPU: {torch.cuda.get_device_name(0)}")
+
+model = None
 
 # ─────────────────────────────────────
-# Model Loading
+# Load Model
 # ─────────────────────────────────────
 def load_model():
     global model
-    print(f"[PneumoVision] Loading ResNet18 from: {MODEL_PATH}")
-    print(f"[PneumoVision] Device: {device}")
-    try:
-        model = models.resnet18(weights=None)
-        model.fc = nn.Sequential(
-            nn.Dropout(0.5),
-            nn.Linear(512, len(CLASS_NAMES))
-        )
-        state_dict = torch.load(MODEL_PATH, map_location=device, weights_only=False)
-        model.load_state_dict(state_dict)
-        model.to(device)
-        model.eval()
-        print("[PneumoVision] ✓ Model loaded successfully!")
 
-        # Sanity check
+    print(f"[PneumoVision] Loading model from: {MODEL_PATH}")
+    print(f"[PneumoVision] Device: {device}")
+
+    try:
+
+        # LOAD FULL MODEL
+        model = torch.load(
+            MODEL_PATH,
+            map_location=device,
+            weights_only=False
+        )
+
+        # MOVE TO CUDA
+        model = model.to(device)
+
+        # EVAL MODE
+        model.eval()
+
+        print("[PneumoVision] ✓ Model loaded successfully!")
+        print("MODEL TYPE:", type(model))
+        print("MODEL DEVICE:", next(model.parameters()).device)
+
+        # SANITY CHECK
         dummy = torch.zeros(1, 3, IMG_SIZE, IMG_SIZE).to(device)
+
         with torch.no_grad():
             out = model(dummy)
-        print(f"[PneumoVision] ✓ Sanity check passed – output shape: {out.shape}")
+
+        print("Output shape:", out.shape)
+        print("Number of output classes:", out.shape[1])
+
         return True
+
     except Exception as e:
         print(f"[PneumoVision] ✗ Model load failed: {e}")
         traceback.print_exc()
         return False
 
 # ─────────────────────────────────────
-# Preprocessing Pipeline
+# Preprocessing
 # ─────────────────────────────────────
 preprocess = transforms.Compose([
     transforms.Resize((IMG_SIZE, IMG_SIZE)),
     transforms.ToTensor(),
-    transforms.Normalize(mean=[0.485, 0.456, 0.406],
-                         std =[0.229, 0.224, 0.225]),
+    transforms.Normalize(
+        mean=[0.485, 0.456, 0.406],
+        std =[0.229, 0.224, 0.225]
+    ),
 ])
 
-def preprocess_image(image_bytes: bytes) -> torch.Tensor:
-    """Convert raw bytes to a model-ready tensor (1, 3, 224, 224)."""
+def preprocess_image(image_bytes: bytes):
+
     image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-    return preprocess(image).unsqueeze(0).to(device)
+
+    tensor = preprocess(image).unsqueeze(0)
+
+    # MOVE TO CUDA
+    tensor = tensor.to(device)
+
+    return tensor
 
 # ─────────────────────────────────────
 # Grad-CAM
 # ─────────────────────────────────────
-def generate_gradcam(tensor: torch.Tensor, target_class: int):
-    """
-    Generate a Grad-CAM activation map for MobileNetV2.
-    Uses retain_grad() called INSIDE the forward hook (before backward)
-    so gradient is available on the intermediate feature tensor.
-    Returns a (H, W) numpy float32 array in [0, 1].
-    """
+def generate_gradcam(tensor, target_class):
+
     saved_feat = []
 
     def fwd_hook(module, inp, out):
-        # Call retain_grad HERE — before backward — so grad is preserved
+
         out.retain_grad()
         saved_feat.append(out)
 
-    # Hook the last conv layer in ResNet18's final residual block
-    target_layer = model.layer4[-1].conv2   # Conv2d(512 → 512)
-    h = target_layer.register_forward_hook(fwd_hook)
+    # MobileNetV2 last feature layer
+    target_layer = model.features[-1]
+
+    handle = target_layer.register_forward_hook(fwd_hook)
 
     model.zero_grad()
-    output = model(tensor)
-    h.remove()
 
-    if not saved_feat:
-        print("[GradCAM] No feature captured by forward hook")
+    output = model(tensor)
+
+    handle.remove()
+
+    if len(saved_feat) == 0:
+        print("[GradCAM] No features captured")
         return None
 
-    feat = saved_feat[0]   # (1, 1280, H', W')
+    feat = saved_feat[0]
 
-    # Backward on target class score
     score = output[0, target_class]
+
     score.backward()
 
     grad = feat.grad
+
     if grad is None:
-        print("[GradCAM] feat.grad is None after backward — retain_grad may have failed")
+        print("[GradCAM] Gradient is None")
         return None
 
-    # Grad-CAM: global-average-pool gradients → channel weights
-    weights = grad.mean(dim=(2, 3), keepdim=True)   # (1, C, 1, 1)
-    cam     = F.relu((weights * feat).sum(dim=1))   # (1, H', W')
-    cam     = cam.squeeze().cpu().detach().numpy().astype(np.float32)
+    weights = grad.mean(dim=(2, 3), keepdim=True)
 
-    mn, mx = cam.min(), cam.max()
-    cam = (cam - mn) / (mx - mn + 1e-8)
+    cam = F.relu((weights * feat).sum(dim=1))
+
+    cam = cam.squeeze().detach().cpu().numpy().astype(np.float32)
+
+    # Normalize
+    cam_min = cam.min()
+    cam_max = cam.max()
+
+    cam = (cam - cam_min) / (cam_max - cam_min + 1e-8)
+
     return cam
 
-def overlay_heatmap(image_bytes: bytes, cam: np.ndarray, alpha: float = 0.45) -> str:
-    """
-    Superimpose the Grad-CAM heatmap on the original image.
-    Returns a JPEG encoded as a base64 string.
-    """
-    img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-    img = img.resize((IMG_SIZE, IMG_SIZE))
-    img_np = np.array(img, dtype=np.float32)
+# ─────────────────────────────────────
+# Heatmap Overlay
+# ─────────────────────────────────────
+def overlay_heatmap(image_bytes, cam, alpha=0.45):
+
+    image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+
+    image = image.resize((IMG_SIZE, IMG_SIZE))
+
+    image_np = np.array(image).astype(np.float32)
 
     cam_resized = cv2.resize(cam, (IMG_SIZE, IMG_SIZE))
-    heatmap_bgr = cv2.applyColorMap(np.uint8(255 * cam_resized), cv2.COLORMAP_JET)
-    heatmap_rgb = cv2.cvtColor(heatmap_bgr, cv2.COLOR_BGR2RGB).astype(np.float32)
 
-    overlay = np.clip(alpha * heatmap_rgb + (1.0 - alpha) * img_np, 0, 255).astype(np.uint8)
+    heatmap = cv2.applyColorMap(
+        np.uint8(255 * cam_resized),
+        cv2.COLORMAP_JET
+    )
 
-    pil_out = Image.fromarray(overlay)
-    buf     = io.BytesIO()
-    pil_out.save(buf, format="JPEG", quality=88)
-    buf.seek(0)
-    return base64.b64encode(buf.read()).decode("utf-8")
+    heatmap = cv2.cvtColor(
+        heatmap,
+        cv2.COLOR_BGR2RGB
+    ).astype(np.float32)
+
+    overlay = np.clip(
+        alpha * heatmap + (1 - alpha) * image_np,
+        0,
+        255
+    ).astype(np.uint8)
+
+    output = Image.fromarray(overlay)
+
+    buffer = io.BytesIO()
+
+    output.save(buffer, format="JPEG", quality=90)
+
+    buffer.seek(0)
+
+    return base64.b64encode(buffer.read()).decode("utf-8")
 
 # ─────────────────────────────────────
 # Routes
 # ─────────────────────────────────────
+@app.route("/")
+def home():
+    return render_template("index.html")
+
 @app.route("/health", methods=["GET"])
 def health():
-    """Health check + metadata."""
-    return jsonify({
-        "status":       "ok",
-        "model_loaded": model is not None,
-        "device":       str(device),
-        "classes":      CLASS_NAMES,
-        "model":        "ResNet18",
-        "input_size":   IMG_SIZE,
-    })
 
+    return jsonify({
+        "status": "ok",
+        "model_loaded": model is not None,
+        "device": str(device),
+        "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU",
+        "classes": CLASS_NAMES,
+        "input_size": IMG_SIZE
+    })
 
 @app.route("/predict", methods=["POST"])
 def predict():
-    """
-    POST multipart/form-data with field 'image'.
-    Returns JSON with prediction, confidence, per-class probabilities, and Grad-CAM.
-    """
+
     if model is None:
-        return jsonify({"error": "Model not loaded. Check server logs."}), 503
+        return jsonify({
+            "error": "Model not loaded"
+        }), 503
 
     if "image" not in request.files:
-        return jsonify({"error": "No image file provided. Use form field name 'image'."}), 400
+        return jsonify({
+            "error": "No image uploaded"
+        }), 400
 
     file = request.files["image"]
-    if not file.filename:
-        return jsonify({"error": "Empty filename."}), 400
+
+    if file.filename == "":
+        return jsonify({
+            "error": "Empty filename"
+        }), 400
 
     try:
+
         image_bytes = file.read()
-        tensor      = preprocess_image(image_bytes)
 
-        # ── Inference ──
+        tensor = preprocess_image(image_bytes)
+
+        # INFERENCE
         with torch.no_grad():
+
             logits = model(tensor)
-            probs  = torch.softmax(logits, dim=1)[0].tolist()
 
-        top_idx = int(max(range(len(probs)), key=lambda i: probs[i]))
+            probs = torch.softmax(logits, dim=1)[0]
 
-        # ── Grad-CAM (skip for Non-Xray class = index 3) ──
+            probs = probs.detach().cpu().numpy().tolist()
+
+        print("Probabilities:", probs)
+
+        top_idx = int(np.argmax(probs))
+
+        # SAFE CLASS NAME
+        if top_idx >= len(CLASS_NAMES):
+            prediction_name = f"Class {top_idx}"
+        else:
+            prediction_name = CLASS_NAMES[top_idx]
+
+        # ─────────────────────────────
+        # GradCAM
+        # ─────────────────────────────
         gradcam_b64 = None
-        if top_idx != 3:
-            try:
-                with torch.enable_grad():
-                    cam = generate_gradcam(tensor, top_idx)
-                if cam is not None:
-                    gradcam_b64 = overlay_heatmap(image_bytes, cam)
-            except Exception as cam_err:
-                print(f"[GradCAM] Warning – skipped: {cam_err}")
+
+        try:
+
+            with torch.enable_grad():
+
+                cam = generate_gradcam(tensor, top_idx)
+
+            if cam is not None:
+
+                gradcam_b64 = overlay_heatmap(
+                    image_bytes,
+                    cam
+                )
+
+        except Exception as cam_error:
+
+            print(f"[GradCAM] Warning – skipped: {cam_error}")
+
+        # ─────────────────────────────
+        # Probability Dictionary
+        # ─────────────────────────────
+        prob_dict = {}
+
+        for i in range(min(len(CLASS_NAMES), len(probs))):
+
+            prob_dict[CLASS_NAMES[i]] = round(
+                probs[i] * 100,
+                2
+            )
 
         result = {
-            "prediction":    CLASS_NAMES[top_idx],
-            "class_index":   top_idx,
-            "confidence":    round(probs[top_idx] * 100, 2),
-            "probabilities": {
-                CLASS_NAMES[i]: round(probs[i] * 100, 2)
-                for i in range(len(CLASS_NAMES))
-            },
-            "gradcam": gradcam_b64,
+            "prediction": prediction_name,
+            "class_index": top_idx,
+            "confidence": round(probs[top_idx] * 100, 2),
+            "probabilities": prob_dict,
+            "gradcam": gradcam_b64
         }
+
         return jsonify(result)
 
     except Exception as e:
-        print(f"[PneumoVision] Prediction error: {e}")
-        traceback.print_exc()
-        return jsonify({"error": str(e)}), 500
 
+        print(f"[PneumoVision] Prediction error: {e}")
+
+        traceback.print_exc()
+
+        return jsonify({
+            "error": str(e)
+        }), 500
 
 # ─────────────────────────────────────
-# Entry Point
+# Main
 # ─────────────────────────────────────
 if __name__ == "__main__":
+
     ok = load_model()
+
     if not ok:
-        print("[PneumoVision] ⚠ Starting without model – predictions will fail.")
-    print(f"\n[PneumoVision] ▶ Server:  http://localhost:{PORT}")
-    print(f"[PneumoVision]   Health:  GET  http://localhost:{PORT}/health")
-    print(f"[PneumoVision]   Predict: POST http://localhost:{PORT}/predict\n")
-    app.run(host=HOST, port=PORT, debug=False)
+        print("[PneumoVision] WARNING: model failed to load")
+
+    print(f"\n[PneumoVision] ▶ Server: http://localhost:{PORT}")
+    print(f"[PneumoVision] ▶ Device: {device}")
+
+    app.run(
+        host=HOST,
+        port=PORT,
+        debug=False
+    )
